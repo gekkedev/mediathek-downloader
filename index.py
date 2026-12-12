@@ -1,6 +1,7 @@
 import concurrent.futures
 from contextlib import contextmanager
 from threading import Event, Lock
+import gzip
 import json
 import os
 import queue
@@ -580,6 +581,13 @@ def reset_windows_dll_search():
 
         # Child tools use their own DLLs and the system DLL search path.
         ctypes.windll.kernel32.SetDllDirectoryW(None)
+
+
+if getattr(sys, "frozen", False) and sys.platform == "darwin":
+    # Restore the original Mach-O bytes before any download workers can launch yt-dlp.
+    yt_dlp_executable = Path(__file__).with_name("media-tools") / "yt-dlp"
+    with gzip.open(yt_dlp_executable.with_suffix(".gz"), "rb") as source, yt_dlp_executable.open("wb") as executable:
+        shutil.copyfileobj(source, executable)
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--check-media-tools"]:

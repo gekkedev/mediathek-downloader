@@ -84,7 +84,11 @@ jobs:
             sha256sum -c asset.sha256
           fi
           rm SHA2-256SUMS asset.sha256
-          if [[ "$RUNNER_OS" != Windows ]]; then
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Keep PyInstaller from thinning the universal executable and losing its PKG archive.
+            gzip -c "$YTDLP_ASSET" > yt-dlp.gz
+            rm "$YTDLP_ASSET"
+          elif [[ "$RUNNER_OS" != Windows ]]; then
             mv "$YTDLP_ASSET" yt-dlp
           fi
           license_base="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$YTDLP_VERSION"
