@@ -585,11 +585,29 @@ def reset_windows_dll_search():
 if __name__ == "__main__" and sys.argv[1:] == ["--check-media-tools"]:
     reset_windows_dll_search()
     control = DownloadControl()
-    protocols = control.run([media_tool("ffmpeg"), "-protocols"], text=True, timeout=30)
-    probe = control.run([media_tool("ffprobe"), "-version"], timeout=30)
-    downloader = control.run([*yt_dlp_command(), "--ignore-config", "--version"], timeout=30)
-    sys.exit(int(bool(protocols.returncode or "https" not in protocols.stdout.split()
-                      or probe.returncode or downloader.returncode)))
+    checks = (
+        ("ffmpeg", [media_tool("ffmpeg"), "-protocols"]),
+        ("ffprobe", [media_tool("ffprobe"), "-version"]),
+        ("yt-dlp", [*yt_dlp_command(), "--ignore-config", "--version"]),
+    )
+    failed = False
+    for tool, command in checks:
+        try:
+            result = control.run(command, encoding="utf-8", errors="replace", timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"{tool}: {error}", file=sys.stderr)
+            failed = True
+            continue
+        if result.returncode:
+            print(f"{tool}: exited with status {result.returncode}", file=sys.stderr)
+            for output in (result.stdout, result.stderr):
+                if output.strip():
+                    print(output.rstrip(), file=sys.stderr)
+            failed = True
+        elif tool == "ffmpeg" and "https" not in result.stdout.split():
+            print(f"ffmpeg: HTTPS protocol missing\n{result.stdout.rstrip()}", file=sys.stderr)
+            failed = True
+    sys.exit(int(failed))
 
 
 root = tk.Tk()
