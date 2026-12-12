@@ -6,7 +6,13 @@ Search German public broadcasters' media libraries and queue videos to download 
 
 ![Mediathek Downloader app preview](screenshot.png)
 
-## System requirements
+## Downloads
+
+Download and extract the archive for your system from [GitHub Releases](https://github.com/gekkedev/mediathek-downloader/releases). Builds are available for Windows x64, macOS on Intel and Apple Silicon, and Linux x64 (Ubuntu 22.04 or compatible).
+
+On Windows, run `MediathekDownloader.exe`. On macOS and Linux, open a terminal in the extracted folder and run `./MediathekDownloader`. The app saves downloads in its working directory. The macOS binary is distributed without Apple notarization and may require approval in System Settings before first launch.
+
+## Running from source
 
 Python 3 with Tkinter and an internet connection. Install yt-dlp for ZDF catalog downloads and FFmpeg for stream downloads and subtitle conversion.
 

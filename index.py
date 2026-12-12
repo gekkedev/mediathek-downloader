@@ -206,6 +206,18 @@ class DownloadControl:
 
     @contextmanager
     def popen(self, command, **options):
+        if getattr(sys, "frozen", False):
+            if sys.platform == "win32":
+                options["creationflags"] = subprocess.CREATE_NO_WINDOW
+                options.setdefault("stdin", subprocess.DEVNULL)
+            elif sys.platform.startswith("linux"):
+                env = os.environ.copy()
+                original_library_path = env.pop("LD_LIBRARY_PATH_ORIG", None)
+                if original_library_path is None:
+                    env.pop("LD_LIBRARY_PATH", None)
+                else:
+                    env["LD_LIBRARY_PATH"] = original_library_path
+                options["env"] = env
         with self.lock:
             self.check()
             process = subprocess.Popen(command, **options)
@@ -277,7 +289,7 @@ def zdf_format_options(quality):
 def fits_quality(url, quality, control):
     if quality == "Best":
         return True
-    ffprobe = shutil.which("ffprobe")
+    ffprobe = media_tool("ffprobe")
     if not ffprobe:
         raise RuntimeError("FFprobe is required to select the quality of indexed downloads")
     result = control.run(
@@ -290,11 +302,30 @@ def fits_quality(url, quality, control):
     return result.returncode == 0 and bool(heights) and heights[0] <= int(quality[:-1])
 
 
+def media_tool(name):
+    if not getattr(sys, "frozen", False):
+        return shutil.which(name)
+    suffix = ".exe" if sys.platform == "win32" else ""
+    executable = Path(__file__).with_name("media-tools") / (name + suffix)
+    if sys.platform != "win32":
+        # PyInstaller extracts data files without their executable bit.
+        executable.chmod(0o700)
+    return str(executable)
+
+
+def yt_dlp_command():
+    if not getattr(sys, "frozen", False):
+        return [sys.executable, "-m", "yt_dlp"]
+    ffmpeg_folder = str(Path(media_tool("ffmpeg")).parent)
+    media_tool("ffprobe")
+    return [media_tool("yt-dlp"), "--ffmpeg-location", ffmpeg_folder]
+
+
 def download_zdf_page(url, base, subtitles, progress, control, quality):
     with tempfile.TemporaryDirectory(prefix=".filmfang-", dir=OUTPUT) as folder:
         folder = Path(folder)
         command = [
-            sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+            *yt_dlp_command(), "--ignore-config", "--no-playlist",
             "--playlist-items", "1", "--no-mtime", "--newline", "--no-colors",
             "--progress", "--progress-delta", "0.3",
             "--progress-template", "download:Mediathek Downloader progress %(progress._percent_str)s",
@@ -345,7 +376,7 @@ def download_zdf_page(url, base, subtitles, progress, control, quality):
 
 def resolve_zdf_stream(url, subtitles, control, quality):
     command = [
-        sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+        *yt_dlp_command(), "--ignore-config", "--no-playlist",
         "--playlist-items", "1", "--no-warnings", "--dump-json",
         *zdf_format_options(quality),
     ]
@@ -451,7 +482,7 @@ def download(item, subtitles, progress, control, quality):
     while any(base.with_name(base.name + ext).exists() for ext in extensions):
         base = OUTPUT / f"{stem} ({suffix})"
         suffix += 1
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = media_tool("ffmpeg")
     subtitle_url = item.get("url_subtitle")
     subtitle_format = None
     if item.get("catalog_type") and not ffmpeg:
@@ -517,7 +548,7 @@ def download(item, subtitles, progress, control, quality):
         subtitle = base.with_name(base.name + extension)
         try:
             fetch(url, subtitle, control=control)
-            ffmpeg = shutil.which("ffmpeg")
+            ffmpeg = media_tool("ffmpeg")
             if ffmpeg and extension != ".srt":
                 srt = base.with_name(base.name + ".srt")
                 try:
@@ -541,6 +572,24 @@ def download(item, subtitles, progress, control, quality):
 def submit(kind, work):
     future = POOL.submit(work)
     future.add_done_callback(lambda completed: EVENTS.put((kind, completed)))
+
+
+def reset_windows_dll_search():
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        import ctypes
+
+        # Child tools use their own DLLs and the system DLL search path.
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--check-media-tools"]:
+    reset_windows_dll_search()
+    control = DownloadControl()
+    protocols = control.run([media_tool("ffmpeg"), "-protocols"], text=True, timeout=30)
+    probe = control.run([media_tool("ffprobe"), "-version"], timeout=30)
+    downloader = control.run([*yt_dlp_command(), "--ignore-config", "--version"], timeout=30)
+    sys.exit(int(bool(protocols.returncode or "https" not in protocols.stdout.split()
+                      or probe.returncode or downloader.returncode)))
 
 
 root = tk.Tk()
@@ -1039,4 +1088,5 @@ def run():
 
 
 if __name__ == "__main__":
+    reset_windows_dll_search()
     run()

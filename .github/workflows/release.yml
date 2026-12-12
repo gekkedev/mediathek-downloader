@@ -1,0 +1,165 @@
+name: Build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FFMPEG_VERSION: '8.1.4'
+  YTDLP_VERSION: '2026.12.06'
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: windows-x64
+            extension: zip
+            yt_dlp: yt-dlp.exe
+          - runner: macos-15-intel
+            target: macos-x64
+            extension: tar.gz
+            yt_dlp: yt-dlp_macos
+          - runner: macos-15
+            target: macos-arm64
+            extension: tar.gz
+            yt_dlp: yt-dlp_macos
+          - runner: ubuntu-22.04
+            target: linux-x64
+            extension: tar.gz
+            yt_dlp: yt-dlp_linux
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PyInstaller
+        run: python -m pip install PyInstaller==6.22.0
+      - name: Verify Tcl/Tk is available
+        run: python -c "import tkinter; tkinter.Tcl()"
+      - name: Set up FFmpeg build tools on Windows
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make diffutils curl xz mingw-w64-ucrt-x86_64-gcc
+      - name: Build FFmpeg and FFprobe on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash .github/scripts/build-ffmpeg.sh
+      - name: Install Linux TLS headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev
+      - name: Build FFmpeg and FFprobe on macOS and Linux
+        if: runner.os != 'Windows'
+        run: bash .github/scripts/build-ffmpeg.sh
+      - name: Fetch and verify yt-dlp
+        shell: bash
+        env:
+          YTDLP_ASSET: ${{ matrix.yt_dlp }}
+        working-directory: media-tools
+        run: |
+          base="https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION"
+          curl --fail --location --retry 3 "$base/$YTDLP_ASSET" --output "$YTDLP_ASSET"
+          curl --fail --location --retry 3 "$base/SHA2-256SUMS" --output SHA2-256SUMS
+          awk -v asset="$YTDLP_ASSET" '$2 == asset || $2 == "*" asset' SHA2-256SUMS > asset.sha256
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 -c asset.sha256
+          else
+            sha256sum -c asset.sha256
+          fi
+          rm SHA2-256SUMS asset.sha256
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            mv "$YTDLP_ASSET" yt-dlp
+          fi
+          license_base="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$YTDLP_VERSION"
+          curl --fail --location --retry 3 "$license_base/LICENSE" --output ../yt-dlp-LICENSE.txt
+          curl --fail --location --retry 3 "$license_base/THIRD_PARTY_LICENSES.txt" \
+            --output ../yt-dlp-THIRD-PARTY-LICENSES.txt
+      - name: Build executable
+        shell: bash
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            options+=(--windowed)
+          fi
+          python -m PyInstaller --onefile --name MediathekDownloader \
+            --add-data "icon.png:." --add-data "media-tools:media-tools" "${options[@]}" index.py
+      - name: Verify the portable executable can run its bundled tools
+        shell: bash
+        run: |
+          python -c "import os, subprocess; name = 'dist/MediathekDownloader' + ('.exe' if os.name == 'nt' else ''); subprocess.run([name, '--check-media-tools'], check=True, timeout=100)"
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
+        run: >-
+          python -m zipfile -c "MediathekDownloader-windows-x64.zip"
+          dist/MediathekDownloader.exe LICENSE FFmpeg-LICENSE.txt
+          yt-dlp-LICENSE.txt yt-dlp-THIRD-PARTY-LICENSES.txt
+      - name: Package macOS or Linux executable
+        if: runner.os != 'Windows'
+        run: >-
+          tar -czf "MediathekDownloader-$TARGET.tar.gz" LICENSE FFmpeg-LICENSE.txt
+          yt-dlp-LICENSE.txt yt-dlp-THIRD-PARTY-LICENSES.txt -C dist MediathekDownloader
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: MediathekDownloader-${{ matrix.target }}.${{ matrix.extension }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ffmpeg-source
+          path: ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          release_tag="build-$GITHUB_SHA"
+          assets=(release/MediathekDownloader-windows-x64.zip
+                  release/MediathekDownloader-macos-x64.tar.gz
+                  release/MediathekDownloader-macos-arm64.tar.gz
+                  release/MediathekDownloader-linux-x64.tar.gz
+                  "release/ffmpeg-$FFMPEG_VERSION.tar.xz")
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+          done
+          if draft=$(gh release view "$release_tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$release_tag" "${assets[@]}" --clobber
+              gh release edit "$release_tag" --draft=false
+            fi
+          else
+            gh release create "$release_tag" "${assets[@]}" --target "$GITHUB_SHA" \
+              --title "Build ${GITHUB_SHA:0:12}" --generate-notes
+          fi
