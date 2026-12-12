@@ -40,10 +40,10 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install PyInstaller
@@ -115,12 +115,12 @@ jobs:
         run: >-
           tar -czf "MediathekDownloader-$TARGET.tar.gz" LICENSE FFmpeg-LICENSE.txt
           yt-dlp-LICENSE.txt yt-dlp-THIRD-PARTY-LICENSES.txt -C dist MediathekDownloader
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.target }}
           path: MediathekDownloader-${{ matrix.target }}.${{ matrix.extension }}
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: runner.os == 'Linux'
         with:
           name: ffmpeg-source
@@ -136,7 +136,7 @@ jobs:
     concurrency:
       group: release-${{ github.sha }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: release
           merge-multiple: true
