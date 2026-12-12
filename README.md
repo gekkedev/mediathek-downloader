@@ -4,6 +4,8 @@
 
 Search German public broadcasters' media libraries and queue videos to download for offline viewing.
 
+![Mediathek Downloader app preview](screenshot.png)
+
 ## System requirements
 
 Python 3 with Tkinter and an internet connection. Install yt-dlp for ZDF catalog downloads and FFmpeg for stream downloads and subtitle conversion.
