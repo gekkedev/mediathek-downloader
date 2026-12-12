@@ -21,9 +21,10 @@ from urllib.request import Request, urlopen
 
 OUTPUT = Path.cwd()
 QUEUE_FILE = OUTPUT / ".mediathek-downloader-queue.json"
-LEGACY_QUEUE_FILE = OUTPUT / ".filmfang-queue.json"
 API = "https://mediathekviewweb.de/api/query"
 PAGE_SIZE = 50
+CHANNELS = ("ARD", "ZDF", "ARTE", "3sat", "KiKA", "phoenix", "ORF", "SRF",
+            "BR", "hr", "MDR", "NDR", "rbb", "SR", "SWR", "WDR", "DW")
 QUALITIES = ("Best", "1080p", "720p", "480p")
 ZDF_PAGES = (
     "https://www.zdf.de/filme",
@@ -36,7 +37,9 @@ POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2)
 
 
 def search(query, broadcaster, offset, category):
-    queries = [{"fields": ["channel"], "query": broadcaster}]
+    queries = []
+    if broadcaster:
+        queries.append({"fields": ["channel"], "query": broadcaster})
     if query:
         queries.append({"fields": ["title", "topic", "description"], "query": query})
     payload = {
@@ -323,7 +326,7 @@ def yt_dlp_command():
 
 
 def download_zdf_page(url, base, subtitles, progress, control, quality):
-    with tempfile.TemporaryDirectory(prefix=".filmfang-", dir=OUTPUT) as folder:
+    with tempfile.TemporaryDirectory(prefix=".mediathek-downloader-", dir=OUTPUT) as folder:
         folder = Path(folder)
         command = [
             *yt_dlp_command(), "--ignore-config", "--no-playlist",
@@ -625,8 +628,8 @@ root.iconphoto(True, app_icon.subsample(20), app_icon.subsample(40), app_icon.su
 root.geometry("1160x660")
 root.minsize(820, 460)
 query = tk.StringVar()
-source = tk.StringVar(value="ARD + ZDF")
-view = tk.StringVar(value="Films")
+source = tk.StringVar(value="All")
+view = tk.StringVar(value="All")
 with_subtitles = tk.BooleanVar(value=True)
 quality_choice = tk.StringVar(value="Best")
 notice = tk.StringVar(value="Loading the library…")
@@ -645,7 +648,7 @@ toolbar.pack(fill="x")
 entry = ttk.Entry(toolbar, textvariable=query, width=35)
 entry.pack(side="left", fill="x", expand=True)
 source_picker = ttk.Combobox(toolbar, textvariable=source, state="readonly",
-                             values=["ARD + ZDF", "ARD", "ZDF"], width=13)
+                             values=("All", *CHANNELS), width=13)
 source_picker.pack(side="left", padx=5)
 
 panes = ttk.Panedwindow(root, orient="horizontal")
@@ -717,15 +720,16 @@ def search_page(reset=True):
     if searching:
         pending_reset |= reset
         return
+    selected_source = source.get()
+    broadcaster = None if selected_source == "All" else selected_source
     if reset:
         current_query = query.get().strip()
-        channels = ["ARD", "ZDF"] if source.get() == "ARD + ZDF" else [source.get()]
         offsets.clear()
         if not current_query.startswith("https://www.zdf.de/"):
-            offsets.update(dict.fromkeys(channels, 0))
+            offsets[broadcaster] = 0
         results.clear()
         show_results()
-    include_zdf = reset and source.get() != "ARD"
+    include_zdf = reset and broadcaster in (None, "ZDF")
     if not offsets and not include_zdf:
         notice.set("No more titles.")
         return
@@ -771,7 +775,7 @@ def save_queue():
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
-                                         dir=OUTPUT, prefix=".filmfang-queue-") as stream:
+                                         dir=OUTPUT, prefix=f"{QUEUE_FILE.stem}-") as stream:
             temp = Path(stream.name)
             json.dump({"version": 1, "jobs": rows}, stream, ensure_ascii=False, indent=2)
             stream.flush()
@@ -833,17 +837,11 @@ def insert_job(item, subtitles, status, quality="Best"):
 
 
 def restore_queue():
-    migrating = False
     try:
         with QUEUE_FILE.open(encoding="utf-8") as stream:
             state = json.load(stream)
     except FileNotFoundError:
-        try:
-            with LEGACY_QUEUE_FILE.open(encoding="utf-8") as stream:
-                state = json.load(stream)
-        except FileNotFoundError:
-            return
-        migrating = True
+        return
     if state["version"] != 1:
         raise ValueError("Unsupported queue file version")
     for row in state["jobs"]:
@@ -854,8 +852,6 @@ def restore_queue():
             status = "Saved"
         quality = row.get("quality", "Best")
         insert_job(row["item"], row["subtitles"], status, quality if quality in QUALITIES else "Best")
-    if migrating:
-        save_queue()
 
 
 def update_progress(percent, label):
@@ -1017,9 +1013,13 @@ def poll():
             new_items = list(catalog)
             for channel, page in pages.items():
                 if isinstance(page, str):
-                    errors.append(f"{channel}: {page}")
+                    errors.append(f"{channel or 'All'}: {page}")
                     continue
-                new_items.extend(page)
+                # The API's channel search matches prefixes, so SR also returns SRF.
+                if channel == "SR":
+                    new_items.extend(item for item in page if item["channel"].casefold() == "sr")
+                else:
+                    new_items.extend(page)
                 if len(page) == PAGE_SIZE:
                     offsets[channel] += len(page)
                 else:

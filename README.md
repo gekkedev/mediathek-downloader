@@ -4,6 +4,8 @@
 
 Search German public broadcasters' media libraries and queue videos to download for offline viewing.
 
+The app uses the [MediathekViewWeb API](https://mediathekviewweb.de/) to search for programmes. Downloads come directly from the broadcasters' media servers.
+
 ![Mediathek Downloader app preview](screenshot.png)
 
 ## Downloads
