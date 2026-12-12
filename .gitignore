@@ -1,0 +1,5 @@
+/.mediathek-downloader-queue.json
+/*.mp4
+/*.ttml
+/*.mkv
+/*.srt
