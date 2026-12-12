@@ -23,7 +23,8 @@ esac
 (
   cd "ffmpeg-$FFMPEG_VERSION"
   ./configure --disable-autodetect --disable-doc --disable-debug \
-    --disable-ffplay --disable-shared --enable-static --disable-x86asm "${tls[@]}"
+    --disable-ffplay --disable-shared --enable-static --disable-x86asm \
+    --enable-zlib "${tls[@]}"
   make -j 4 "ffmpeg$suffix" "ffprobe$suffix"
   cp "ffmpeg$suffix" "ffprobe$suffix" ../media-tools/
   cp COPYING.LGPLv2.1 ../FFmpeg-LICENSE.txt

@@ -55,16 +55,16 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: make diffutils curl xz mingw-w64-ucrt-x86_64-gcc
+          install: make diffutils curl xz mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib
       - name: Build FFmpeg and FFprobe on Windows
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: bash .github/scripts/build-ffmpeg.sh
-      - name: Install Linux TLS headers
+      - name: Install Linux TLS and zlib headers
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libssl-dev
+          sudo apt-get install -y libssl-dev zlib1g-dev
       - name: Build FFmpeg and FFprobe on macOS and Linux
         if: runner.os != 'Windows'
         run: bash .github/scripts/build-ffmpeg.sh

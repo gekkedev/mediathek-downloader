@@ -597,7 +597,8 @@ if __name__ == "__main__" and sys.argv[1:] == ["--check-media-tools"]:
     reset_windows_dll_search()
     control = DownloadControl()
     checks = (
-        ("ffmpeg", [media_tool("ffmpeg"), "-protocols"]),
+        ("ffmpeg protocols", [media_tool("ffmpeg"), "-protocols"]),
+        ("ffmpeg build configuration", [media_tool("ffmpeg"), "-buildconf"]),
         ("ffprobe", [media_tool("ffprobe"), "-version"]),
         ("yt-dlp", [*yt_dlp_command(), "--ignore-config", "--version"]),
     )
@@ -615,8 +616,13 @@ if __name__ == "__main__" and sys.argv[1:] == ["--check-media-tools"]:
                 if output.strip():
                     print(output.rstrip(), file=sys.stderr)
             failed = True
-        elif tool == "ffmpeg" and "https" not in result.stdout.split():
+        elif tool == "ffmpeg protocols" and "https" not in result.stdout.split():
             print(f"ffmpeg: HTTPS protocol missing\n{result.stdout.rstrip()}", file=sys.stderr)
+            failed = True
+        elif tool == "ffmpeg build configuration" and "--enable-zlib" not in (
+            result.stdout + result.stderr
+        ).split():
+            print("ffmpeg: zlib support for gzip-compressed playlists is missing", file=sys.stderr)
             failed = True
     sys.exit(int(failed))
 
