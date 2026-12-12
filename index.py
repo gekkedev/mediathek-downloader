@@ -876,6 +876,7 @@ def add_selected():
     save_queue()
     if running:
         next_download()
+    update_queue_buttons()
 
 
 def remove_selected():
@@ -891,8 +892,15 @@ def retryable(key):
     return key != active and queued.set(key, "Status").startswith(("Failed", "Saved"))
 
 
+def can_start_queue():
+    return not running and active is None and any(
+        status == "Waiting" or status.startswith("Failed")
+        for status in (queued.set(key, "Status") for key in queued.get_children())
+    )
+
+
 def update_queue_buttons(*_):
-    start_button.configure(state="disabled" if running or active is not None else "normal")
+    start_button.configure(state="normal" if can_start_queue() else "disabled")
     can_stop = active_control is not None and not active_control.stopped.is_set()
     stop_button.configure(state="normal" if can_stop else "disabled")
     selection = queued.selection()
@@ -960,10 +968,11 @@ def next_download():
 
 def start_queue():
     global running
+    if not can_start_queue():
+        return
     for key in queued.get_children():
         if key != active and queued.set(key, "Status").startswith("Failed"):
             queued.set(key, "Status", "Waiting")
-    save_queue()
     running = True
     next_download()
     update_queue_buttons()
