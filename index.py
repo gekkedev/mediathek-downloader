@@ -394,6 +394,10 @@ def resolve_zdf_stream(url, subtitles, control, quality):
     return json.loads(result.stdout.splitlines()[0])
 
 
+class StreamDownloadError(RuntimeError):
+    pass
+
+
 def stream_preview(ffmpeg, inputs, base, duration, progress, control):
     preview = base.with_name(base.name + ".preview.mkv")
     final = base.with_name(base.name + ".mp4")
@@ -433,7 +437,7 @@ def stream_preview(ffmpeg, inputs, base, duration, progress, control):
             if result or not preview.is_file() or not preview.stat().st_size:
                 errors.seek(0)
                 details = errors.read().decode("utf-8", errors="replace").strip().splitlines()
-                raise RuntimeError(details[-1] if details else "No video data received")
+                raise StreamDownloadError(details[-1] if details else "No video data received")
     except (OSError, RuntimeError, DownloadStopped):
         try:
             preview.unlink(missing_ok=True)
@@ -507,9 +511,8 @@ def download(item, subtitles, progress, control, quality):
         return stream_preview(ffmpeg, media, base, info.get("duration"),
                               progress, control)
 
-    if item.get("catalog_type"):
-        video = download_official()
-    else:
+    use_official = bool(item.get("catalog_type"))
+    if not use_official:
         errors = []
         for field in ("url_video_hd", "url_video", "url_video_low"):
             url = item.get(field)
@@ -538,9 +541,17 @@ def download(item, subtitles, progress, control, quality):
             website = urlparse(item.get("url_website") or "")
             if (ffmpeg and website.hostname == "www.zdf.de" and "/filme/" in website.path
                     and not item["title"].endswith(")")):
-                video = download_official()
+                use_official = True
             else:
                 raise RuntimeError(errors[-1] if errors else "No direct video available")
+
+    if use_official:
+        try:
+            video = download_official()
+        except StreamDownloadError:
+            control.check()
+            progress(None, "Retrying with yt-dlp")
+            return download_zdf_page(item["url_website"], base, subtitles, progress, control, quality)
 
     if subtitles and subtitle_url:
         progress(None, "Downloading subtitles")
