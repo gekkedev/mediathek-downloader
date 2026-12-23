@@ -677,6 +677,7 @@ current_query = ""
 searching = False
 pending_reset = False
 running = False
+pause_requested = False
 active = None
 active_control = None
 
@@ -939,7 +940,18 @@ def can_start_queue():
 
 
 def update_queue_buttons(*_):
-    start_button.configure(state="normal" if can_start_queue() else "disabled")
+    global pause_requested
+    ready = can_start_queue()
+    if active is None and not ready:
+        pause_requested = False
+    pending = pause_requested and active is not None
+    start_button.configure(text="Resume" if pause_requested else "Start",
+                           state="normal" if pending or ready else "disabled")
+    pause_button.configure(text="Pause pending" if pending else
+                           "Paused" if pause_requested else "Pause after current",
+                           state="normal" if running and active is not None else "disabled")
+    pause_status.configure(text="Queue will pause after this download." if pending else
+                           "Queue paused." if pause_requested else "")
     can_stop = active_control is not None and not active_control.stopped.is_set()
     stop_button.configure(state="normal" if can_stop else "disabled")
     selection = queued.selection()
@@ -1006,19 +1018,26 @@ def next_download():
 
 
 def start_queue():
-    global running
+    global running, pause_requested
+    if pause_requested and active is not None:
+        pause_requested = False
+        running = True
+        update_queue_buttons()
+        return
     if not can_start_queue():
         return
     for key in queued.get_children():
         if key != active and queued.set(key, "Status").startswith("Failed"):
             queued.set(key, "Status", "Waiting")
+    pause_requested = False
     running = True
     next_download()
     update_queue_buttons()
 
 
 def pause_queue():
-    global running
+    global running, pause_requested
+    pause_requested = active is not None and not active_control.stopped.is_set()
     running = False
     update_queue_buttons()
 
@@ -1117,7 +1136,11 @@ start_button = ttk.Button(job_actions, text="Start", command=start_queue)
 start_button.pack(side="left", padx=2)
 stop_button = ttk.Button(job_actions, text="Stop", command=stop_queue, state="disabled")
 stop_button.pack(side="left", padx=2)
-ttk.Button(job_actions, text="Pause after current", command=pause_queue).pack(side="left", padx=2)
+pause_button = ttk.Button(job_actions, text="Pause after current", command=pause_queue,
+                          state="disabled", width=19)
+pause_button.pack(side="left", padx=2)
+pause_status = ttk.Label(right, foreground="#955400")
+pause_status.pack(anchor="w")
 remove_button = ttk.Button(job_actions, text="Remove", command=remove_selected, state="disabled")
 remove_button.pack(side="left", padx=2)
 queue_cleanup = ttk.Frame(right)
