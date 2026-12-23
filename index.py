@@ -1,4 +1,5 @@
 import concurrent.futures
+import ard
 from contextlib import contextmanager
 from threading import Event, Lock
 import gzip
@@ -133,6 +134,13 @@ def cached_zdf_page(url, hour):
     return zdf_page(url)
 
 
+def zdf_title_url(term):
+    normalized = term.casefold().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+    slug = "-".join(re.findall(r"[a-z0-9]+", normalized))
+    if slug and len(slug) <= 150:
+        return f"https://www.zdf.de/filme/{slug}-movie-100"
+
+
 def zdf_catalog(term):
     from time import time
 
@@ -155,6 +163,18 @@ def zdf_catalog(term):
         parser = ZDFLinks()
         parser.handle_starttag("a", [("href", pages[0])])
         matches.update(parser.entries)
+    # ZDF's curated pages omit some films. Only accept a guessed title URL
+    # when ZDF actually links to that film on the returned page.
+    if not is_url and "://" not in term:
+        candidate = zdf_title_url(term)
+        if candidate and candidate not in matches:
+            try:
+                for item in cached_zdf_page(candidate, int(time() // 3600)):
+                    if item["url_website"] == candidate:
+                        matches[candidate] = item
+                        break
+            except (OSError, ValueError):
+                pass  # Most partial titles have no dedicated page.
     return list(matches.values()), errors
 
 
@@ -742,12 +762,13 @@ def search_page(reset=True):
     if reset:
         current_query = query.get().strip()
         offsets.clear()
-        if not current_query.startswith("https://www.zdf.de/"):
+        if not current_query.startswith(("https://www.zdf.de/", ard.PREFIX)):
             offsets[broadcaster] = 0
         results.clear()
         show_results()
-    include_zdf = reset and broadcaster in (None, "ZDF")
-    if not offsets and not include_zdf:
+    include_zdf = reset and broadcaster in (None, "ZDF") and not current_query.startswith(ard.PREFIX)
+    include_ard = reset and (broadcaster in (None, "ARD", "NDR") or current_query.startswith(ard.PREFIX))
+    if not offsets and not include_zdf and not include_ard:
         notice.set("No more titles.")
         return
     searching = True
@@ -764,6 +785,11 @@ def search_page(reset=True):
             except Exception as error:
                 output[channel] = str(error)
         catalog, errors = zdf_catalog(term) if include_zdf else ([], [])
+        if include_ard:
+            try:
+                catalog = ard.catalog(term, broadcaster) + catalog
+            except (OSError, ValueError, KeyError) as error:
+                errors.append(f"ARD: {error}")
         return output, catalog, errors
 
     submit("search", load)
