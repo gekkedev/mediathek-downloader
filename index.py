@@ -889,7 +889,7 @@ def restore_queue():
     if state["version"] != 1:
         raise ValueError("Unsupported queue file version")
     for row in state["jobs"]:
-        status = row["status"]
+        status = ard.failure_status(row["status"])
         if status.startswith("Saved with subtitles"):
             status = "Saved with subtitles"
         elif status.startswith(("Saved", "Video saved")):
@@ -1101,7 +1101,7 @@ def poll():
             except DownloadStopped:
                 message = "Waiting"
             except Exception as error:
-                message = f"Failed: {error}"
+                message = ard.failure_status(f"Failed: {error}")
             queued.set(active, "Status", message)
             if message == "Saved with subtitles":
                 queued.set(active, "Subs", "Yes")

@@ -6,6 +6,14 @@ from urllib.request import urlopen
 PREFIX = "https://www.ardmediathek.de/video/"
 
 
+def failure_status(status):
+    if status.startswith("Failed:") and "[ARDMediathek]" in status:
+        restriction = re.search(r"age verified users or after (\d{1,2}:\d{2})\b", status)
+        if restriction:
+            return f"Failed: Age limit – try after {restriction[1]} (German time)"
+    return status
+
+
 def words(text):
     text = text.casefold().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
     return re.findall(r"\w+", text)
